@@ -1,0 +1,11 @@
+{
+  "name": "discord-image-dashboard-client",
+  "version": "1.00.0001",
+  "description": "Discord Image Dashboard — web frontend",
+  "scripts": {
+    "dev": "npx serve public -l 5002 --no-clipboard",
+    "start": "npx serve public -l 5002 --no-clipboard",
+    "build": "echo 'No build step — static HTML/CSS/JS'"
+  },
+  "private": true
+}
