@@ -330,6 +330,87 @@
     .author-chip .name { font-size: 12px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .author-chip .count { font-size: 11px; color: var(--text-dim); }
 
+    /* ── Bot controls ── */
+    #bot-status {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12px; color: var(--text-muted);
+      white-space: nowrap;
+    }
+    #bot-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--text-dim);
+      flex-shrink: 0;
+      transition: background .3s;
+    }
+    #bot-dot.online  { background: var(--success); }
+    #bot-dot.offline { background: var(--danger); }
+
+    #btn-start-bot {
+      background: var(--success); border: none;
+      color: #fff; padding: 6px 14px;
+      border-radius: 6px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: opacity .15s;
+      white-space: nowrap;
+    }
+    #btn-start-bot:hover { opacity: .85; }
+    #btn-start-bot:disabled { background: var(--surface2); color: var(--text-muted); cursor: default; opacity: 1; }
+
+    /* ── Path modal ── */
+    #path-modal-overlay {
+      position: fixed; inset: 0; z-index: 2000;
+      background: rgba(0,0,0,.75);
+      display: none; align-items: center; justify-content: center;
+    }
+    #path-modal-overlay.open { display: flex; }
+
+    #path-modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 24px;
+      width: min(480px, 90vw);
+    }
+    #path-modal h2 {
+      font-size: 16px; font-weight: 700; margin-bottom: 8px;
+    }
+    #path-modal p {
+      font-size: 13px; color: var(--text-muted); margin-bottom: 16px;
+    }
+    #path-modal input[type="text"] {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 8px 12px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color .15s;
+      margin-bottom: 12px;
+    }
+    #path-modal input[type="text"]:focus { border-color: var(--accent); }
+    #path-modal-error {
+      font-size: 12px; color: var(--danger); margin-bottom: 10px;
+      display: none;
+    }
+    .modal-actions {
+      display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;
+    }
+    .modal-actions .btn-cancel {
+      background: none; border: 1px solid var(--border);
+      color: var(--text-muted); padding: 7px 16px;
+      border-radius: 6px; cursor: pointer; font-size: 13px;
+      transition: all .15s;
+    }
+    .modal-actions .btn-cancel:hover { background: var(--surface2); color: var(--text); }
+    .modal-actions .btn-confirm {
+      background: var(--accent); border: none;
+      color: #fff; padding: 7px 16px;
+      border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+      transition: background .15s;
+    }
+    .modal-actions .btn-confirm:hover { background: var(--accent-hover); }
+
     /* Scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -371,6 +452,20 @@
         <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         <strong id="stat-range">—</strong>
       </div>
+    </div>
+
+    <div id="bot-status">
+      <span id="bot-dot"></span>
+      <span id="bot-label">Bot —</span>
+    </div>
+
+    <!-- Shown when bot is NOT running -->
+    <button id="btn-start-bot" onclick="handleStartBot()">Start Bot</button>
+
+    <!-- Shown when bot IS running -->
+    <div id="bot-running-controls" style="display:none; align-items:center; gap:8px;">
+      <span id="bot-started-label" style="font-size:12px;color:var(--text-muted);white-space:nowrap;"></span>
+      <button id="btn-rescan" onclick="handleRescan()" style="background:var(--accent);border:none;color:#fff;padding:6px 14px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">Rescan</button>
     </div>
 
     <button id="sidebar-toggle" onclick="toggleSidebar()">
@@ -430,6 +525,20 @@
         <button id="load-more" onclick="loadMore()">Load more</button>
         <div id="count-label"></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bot Path Modal -->
+<div id="path-modal-overlay">
+  <div id="path-modal">
+    <h2>Bot Location</h2>
+    <p>Enter the absolute path to the <code>discord-image-dashboard-bot</code> directory so the dashboard can start it.</p>
+    <input type="text" id="path-input" placeholder="/path/to/discord-image-dashboard-bot" />
+    <div id="path-modal-error"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closePathModal()">Cancel</button>
+      <button class="btn-confirm" onclick="submitBotPath()">Save &amp; Start</button>
     </div>
   </div>
 </div>
@@ -775,6 +884,158 @@ document.getElementById('search-box').addEventListener('input', e => {
 
 // ── Boot ──
 init();
+
+// ── Bot Control ─────────────────────────────────────────────────────────────
+
+const CONTROL_API = window.location.origin; // same server serves the control API
+
+let botRunning = false;
+
+async function pollBotStatus() {
+  try {
+    const r = await fetch(`${CONTROL_API}/api/control/bot/status`);
+    const { data } = await r.json();
+    setBotStatus(data.running, data.startedAt);
+  } catch {
+    setBotStatus(false, null);
+  }
+}
+
+function setBotStatus(running, startedAt) {
+  botRunning = running;
+  const dot          = document.getElementById('bot-dot');
+  const label        = document.getElementById('bot-label');
+  const btnStart     = document.getElementById('btn-start-bot');
+  const runningCtrls = document.getElementById('bot-running-controls');
+  const startedLabel = document.getElementById('bot-started-label');
+
+  dot.className = running ? 'online' : 'offline';
+  label.textContent = running ? 'Bot Online' : 'Bot Offline';
+
+  if (running) {
+    btnStart.style.display = 'none';
+    runningCtrls.style.display = 'flex';
+    if (startedAt) {
+      startedLabel.textContent = `Started ${fmtRelative(startedAt)}`;
+    }
+  } else {
+    btnStart.style.display = '';
+    btnStart.disabled = false;
+    btnStart.textContent = 'Start Bot';
+    runningCtrls.style.display = 'none';
+  }
+}
+
+function fmtRelative(ts) {
+  const secs = Math.floor((Date.now() - ts) / 1000);
+  if (secs < 60) return `${secs}s ago`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ago`;
+}
+
+async function handleRescan() {
+  const btn = document.getElementById('btn-rescan');
+  btn.disabled = true;
+  btn.textContent = 'Rescanning…';
+  try {
+    const r = await fetch(`${CONTROL_API}/api/control/bot/rescan`, { method: 'POST' });
+    const json = await r.json();
+    if (!json.success) {
+      alert(`Rescan failed: ${json.error}`);
+    }
+  } catch (e) {
+    console.error('[rescan] error:', e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Rescan';
+  }
+}
+
+async function handleStartBot() {
+  const btn = document.getElementById('btn-start-bot');
+  btn.disabled = true;
+  btn.textContent = 'Searching…';
+
+  try {
+    const r = await fetch(`${CONTROL_API}/api/control/bot/discover`);
+    const { data } = await r.json();
+
+    if (data.found) {
+      // Auto-discovered or already configured — start immediately
+      await doStartBot(data.relativePath);
+    } else {
+      btn.disabled = false;
+      btn.textContent = 'Start Bot';
+      openPathModal();
+    }
+  } catch {
+    btn.disabled = false;
+    btn.textContent = 'Start Bot';
+    openPathModal();
+  }
+}
+
+async function doStartBot(botPath) {
+  const btn = document.getElementById('btn-start-bot');
+  btn.disabled = true;
+  btn.textContent = 'Starting…';
+  try {
+    const r = await fetch(`${CONTROL_API}/api/control/bot/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ botPath }),
+    });
+    const json = await r.json();
+    if (!json.success) {
+      console.error('[bot] Start failed:', json.error);
+      btn.disabled = false;
+      btn.textContent = 'Start Bot';
+      alert(`Failed to start bot: ${json.error}`);
+    } else {
+      pollBotStatus();
+    }
+  } catch (e) {
+    console.error('[bot] Start error:', e);
+    btn.disabled = false;
+    btn.textContent = 'Start Bot';
+  }
+}
+
+// Path modal
+function openPathModal() {
+  document.getElementById('path-modal-overlay').classList.add('open');
+  document.getElementById('path-input').focus();
+  document.getElementById('path-modal-error').style.display = 'none';
+  document.getElementById('path-modal-error').textContent = '';
+}
+
+function closePathModal() {
+  document.getElementById('path-modal-overlay').classList.remove('open');
+}
+
+async function submitBotPath() {
+  const input = document.getElementById('path-input').value.trim();
+  const errEl = document.getElementById('path-modal-error');
+  if (!input) {
+    errEl.textContent = 'Please enter a path.';
+    errEl.style.display = 'block';
+    return;
+  }
+  errEl.style.display = 'none';
+  closePathModal();
+  await doStartBot(input);
+}
+
+document.getElementById('path-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitBotPath();
+  if (e.key === 'Escape') closePathModal();
+});
+
+// Poll every 5 seconds, and immediately on load
+pollBotStatus();
+setInterval(pollBotStatus, 5000);
 </script>
 </body>
 </html>
